@@ -547,6 +547,8 @@ export default function App() {
   const [foodEmoji, setFoodEmoji] = useState('🥕');
   const [foodQty, setFoodQty] = useState('1');
   const [foodQtyUnit, setFoodQtyUnit] = useState('pcs');
+  const [editingFood, setEditingFood] = useState(null);
+  const [editingQuantity, setEditingQuantity] = useState(null);
   const [unitPickerOpen, setUnitPickerOpen] = useState(false);
   const [foodCategory, setFoodCategory] = useState('Produce');
   const [usdaFoods, setUsdaFoods] = useState([]);
@@ -1011,36 +1013,141 @@ export default function App() {
       setPantryLookupLoading(false);
     }
   };
-  // Pantry actions
+  // Open the existing add form with a pantry item's current values.
+  const editFood = (food) => {
+    const quantityMatch = String(food.qty || '')
+      .trim()
+      .match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+    const rawUnit = quantityMatch?.[2]?.trim().toLowerCase() || '';
+    const matchedUnit =
+      rawUnit === 'piece' || rawUnit === 'pieces'
+        ? 'pcs'
+        : QUANTITY_UNITS.find((unit) => unit.value.toLowerCase() === rawUnit)?.value;
+    const quantity = quantityMatch && matchedUnit ? quantityMatch[1] : String(food.qty || '1');
+    const unit = matchedUnit || 'pcs';
+
+    setEditingFood(food);
+    setEditingQuantity({ amount: quantity, unit });
+    setFoodName(food.name);
+    setFoodCategory(food.category || 'Produce');
+    setFoodEmoji(food.emoji || categoryEmoji[food.category] || '🥕');
+    setFoodQty(quantity);
+    setFoodQtyUnit(unit);
+    setExpiryDate(food.expiresOn || dateKeyFromToday(7));
+    setExpiryPickerMonth(food.expiresOn || dateKeyFromToday(7));
+    setExpiryPickerOpen(false);
+    setUnitPickerOpen(false);
+    setUsdaFoods([]);
+    setUsdaError('');
+    setSelectedUsdaFood(
+      food.fdcId
+        ? {
+            fdcId: food.fdcId,
+            description: food.fdcDescription || food.name,
+            nutritionBasis: food.nutritionBasis || 'per 100 g',
+            nutrients: {
+              kcal: food.kcal ?? null,
+              protein: food.protein ?? null,
+              fat: food.fat ?? null,
+              carbohydrates: food.carbohydrates ?? null,
+              fiber: food.fiber ?? null,
+              sugars: food.sugars ?? null,
+            },
+          }
+        : null,
+    );
+    setPage('Add');
+  };
+
+  const cancelFoodEdit = () => {
+    setEditingFood(null);
+    setEditingQuantity(null);
+    setFoodName('');
+    setFoodCategory('Produce');
+    setFoodEmoji('🥕');
+    setFoodQty('1');
+    setFoodQtyUnit('pcs');
+    setSelectedUsdaFood(null);
+    setUsdaFoods([]);
+    setUsdaError('');
+    setExpiryDate(dateKeyFromToday(7));
+    setExpiryPickerMonth(dateKeyFromToday(7));
+    setExpiryPickerOpen(false);
+    setUnitPickerOpen(false);
+    setPage('Pantry');
+  };
+
+  // Save the form as either a new pantry item or an update to the selected item.
   const addFood = () => {
     if (!foodName.trim()) return;
     const todayKey = dateKey(new Date());
     const days = Math.round(
       (dateFromKey(expiryDate).getTime() - dateFromKey(todayKey).getTime()) / 86400000,
     );
-    setFoods((current) => [
-      {
-        id: `${Date.now()}`,
-        name: foodName.trim(),
-        category: foodCategory,
-        emoji: foodEmoji || categoryEmoji[foodCategory] || '🥕',
-        qty: quantityDescription(foodQty, foodQtyUnit),
-        days,
-        expiresOn: expiryDate,
-        opened: false,
-        fdcId: selectedUsdaFood?.fdcId ?? null,
-        fdcDescription: selectedUsdaFood?.description ?? null,
-        nutritionBasis: selectedUsdaFood?.nutritionBasis ?? null,
-        kcal: selectedUsdaFood?.nutrients.kcal ?? null,
-        protein: selectedUsdaFood?.nutrients.protein ?? null,
-        fat: selectedUsdaFood?.nutrients.fat ?? null,
-        carbohydrates: selectedUsdaFood?.nutrients.carbohydrates ?? null,
-        fiber: selectedUsdaFood?.nutrients.fiber ?? null,
-        sugars: selectedUsdaFood?.nutrients.sugars ?? null,
-      },
-      ...current,
-    ]);
+    const nutrition = selectedUsdaFood
+      ? {
+          fdcId: selectedUsdaFood.fdcId,
+          fdcDescription: selectedUsdaFood.description,
+          nutritionBasis: selectedUsdaFood.nutritionBasis,
+          kcal: selectedUsdaFood.nutrients.kcal,
+          protein: selectedUsdaFood.nutrients.protein,
+          fat: selectedUsdaFood.nutrients.fat,
+          carbohydrates: selectedUsdaFood.nutrients.carbohydrates,
+          fiber: selectedUsdaFood.nutrients.fiber,
+          sugars: selectedUsdaFood.nutrients.sugars,
+        }
+      : editingFood && foodName.trim() === editingFood.name
+        ? {}
+        : {
+            fdcId: null,
+            fdcDescription: null,
+            nutritionBasis: null,
+            kcal: null,
+            protein: null,
+            fat: null,
+            carbohydrates: null,
+            fiber: null,
+            sugars: null,
+          };
+
+    if (editingFood) {
+      const quantityUnchanged =
+        editingQuantity?.amount === foodQty && editingQuantity?.unit === foodQtyUnit;
+      setFoods((current) =>
+        current.map((item) =>
+          item.id === editingFood.id
+            ? {
+                ...item,
+                name: foodName.trim(),
+                category: foodCategory,
+                emoji: foodEmoji || categoryEmoji[foodCategory] || '🥕',
+                qty: quantityUnchanged ? item.qty : quantityDescription(foodQty, foodQtyUnit),
+                days,
+                expiresOn: expiryDate,
+                ...nutrition,
+              }
+            : item,
+        ),
+      );
+    } else {
+      setFoods((current) => [
+        {
+          id: `${Date.now()}`,
+          name: foodName.trim(),
+          category: foodCategory,
+          emoji: foodEmoji || categoryEmoji[foodCategory] || '🥕',
+          qty: quantityDescription(foodQty, foodQtyUnit),
+          days,
+          expiresOn: expiryDate,
+          opened: false,
+          ...nutrition,
+        },
+        ...current,
+      ]);
+    }
     setFoodName('');
+    setEditingFood(null);
+    setEditingQuantity(null);
     setUnitPickerOpen(false);
     setFoodEmoji(categoryEmoji[foodCategory] || '🥕');
     setUsdaFoods([]);
@@ -1553,22 +1660,36 @@ export default function App() {
                       }
                     }}
                   >
-                    <Text style={s.nutritionToggleText}>
-                      {expandedNutritionId === food.id ? 'Hide nutrition' : 'Show nutrition'}
-                    </Text>
+                    <Text style={s.nutritionToggleText}>Nutrition</Text>
+                    {expandedNutritionId === food.id ? (
+                      <ChevronUp size={13} color={C.white} strokeWidth={2.5} />
+                    ) : (
+                      <ChevronDown size={13} color={C.white} strokeWidth={2.5} />
+                    )}
                   </TouchableOpacity>
                 ) : null
               }
               deleteAction={
-                <TouchableOpacity
-                  style={s.removeFoodButton}
-                  onPress={() => removeFood(food)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${food.name} from pantry`}
-                  hitSlop={4}
-                >
-                  <Trash2 size={16} color={C.red} strokeWidth={2} />
-                </TouchableOpacity>
+                <View style={s.foodActionGroup}>
+                  <TouchableOpacity
+                    style={s.editFoodIconButton}
+                    onPress={() => editFood(food)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${food.name}`}
+                    hitSlop={4}
+                  >
+                    <Pencil size={16} color={C.greenInk} strokeWidth={2.2} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={s.removeFoodButton}
+                    onPress={() => removeFood(food)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${food.name} from pantry`}
+                    hitSlop={4}
+                  >
+                    <Trash2 size={16} color={C.red} strokeWidth={2} />
+                  </TouchableOpacity>
+                </View>
               }
             />
             {food.category === 'Pantry' ? (
@@ -1772,8 +1893,23 @@ export default function App() {
   // The add form collects food details and an expiry date before saving the item.
   const renderAdd = () => (
     <>
-      <Header eyebrow="ADD SOMETHING FRESH" title="Add to pantry" />
-      <Text style={s.intro}>Keep track of what you bring home.</Text>
+      <Header
+        eyebrow={editingFood ? 'UPDATE YOUR PANTRY' : 'ADD SOMETHING FRESH'}
+        title={editingFood ? 'Edit pantry item' : 'Add to pantry'}
+      />
+      <Text style={s.intro}>
+        {editingFood ? 'Change the details for this item.' : 'Keep track of what you bring home.'}
+      </Text>
+      {editingFood ? (
+        <TouchableOpacity
+          style={s.cancelEditButton}
+          onPress={cancelFoodEdit}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel editing pantry item"
+        >
+          <Text style={s.link}>Cancel editing</Text>
+        </TouchableOpacity>
+      ) : null}
       <Card style={s.formCard}>
         <Text style={s.fieldLabel}>FOOD ITEM</Text>
         <TextInput
@@ -1844,9 +1980,11 @@ export default function App() {
               onPress={() => {
                 setFoodCategory(value);
                 setFoodEmoji(categoryEmoji[value]);
-                const suggestedDate = dateKeyFromToday(suggestedExpiryDays(value));
-                setExpiryDate(suggestedDate);
-                setExpiryPickerMonth(suggestedDate);
+                if (!editingFood) {
+                  const suggestedDate = dateKeyFromToday(suggestedExpiryDays(value));
+                  setExpiryDate(suggestedDate);
+                  setExpiryPickerMonth(suggestedDate);
+                }
                 setExpiryPickerOpen(false);
               }}
             />
@@ -2023,11 +2161,13 @@ export default function App() {
           </View>
         ) : null}
         <TouchableOpacity style={s.primaryButton} onPress={addFood}>
-          <Text style={s.primaryText}>Add to my pantry →</Text>
+          <Text style={s.primaryText}>{editingFood ? 'Save changes →' : 'Add to my pantry →'}</Text>
         </TouchableOpacity>
       </Card>
       <Text style={s.sourceNote}>
-        You can edit the expiry date and nutrition details after saving.
+        {editingFood
+          ? 'Your changes will be saved to this pantry item.'
+          : 'You can edit the expiry date and nutrition details after saving.'}
       </Text>
     </>
   );
@@ -2600,6 +2740,9 @@ const s = StyleSheet.create({
   },
   days: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
   nutritionToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
     paddingVertical: 6,
     paddingHorizontal: 9,
     borderRadius: 18,
@@ -2953,6 +3096,16 @@ const s = StyleSheet.create({
     backgroundColor: C.greenSoft,
   },
   markOpenedText: { color: C.greenInk, fontSize: 10, fontWeight: '700' },
+  foodActionGroup: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  editFoodIconButton: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: C.mutedFill,
+  },
+  cancelEditButton: { alignSelf: 'flex-start', marginLeft: 3, marginBottom: 8 },
   openedStatus: { alignSelf: 'flex-end', marginRight: 4, marginTop: -1, marginBottom: 5 },
   openedStatusText: { color: C.greenInk, fontSize: 10, fontWeight: '600' },
   expiryPresetRow: {
